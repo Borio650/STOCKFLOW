@@ -481,6 +481,22 @@ export const LoginPage: React.FC = () => {
   );
 };
 
+function formatOnboardingError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : '';
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed?.error) {
+      if (parsed.error.includes('Missing or insufficient permissions')) {
+        return "Permissions insuffisantes pour créer l'espace. Si vous venez de confirmer votre e-mail, cliquez sur « Déconnexion » puis reconnectez-vous ou réessayez dans un instant.";
+      }
+      return parsed.error;
+    }
+  } catch {
+    // Message texte standard
+  }
+  return raw || fallback;
+}
+
 export const OnboardingPage: React.FC = () => {
   const { firebaseUser, pendingInvitation, refreshWorkspace, signOut } = useAuth();
   const [submitting, setSubmitting] = useState(false);
@@ -551,7 +567,7 @@ export const OnboardingPage: React.FC = () => {
         });
         await refreshWorkspace();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Impossible d'accepter l'invitation.");
+        setError(formatOnboardingError(err, "Impossible d'accepter l'invitation."));
       } finally {
         setSubmitting(false);
       }
@@ -615,9 +631,7 @@ export const OnboardingPage: React.FC = () => {
       });
       await refreshWorkspace();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Impossible de créer l'espace commerce."
-      );
+      setError(formatOnboardingError(err, "Impossible de créer l'espace commerce."));
     } finally {
       setSubmitting(false);
     }

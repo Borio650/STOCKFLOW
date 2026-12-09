@@ -113,6 +113,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        try {
+          const tokenResult = await user.getIdTokenResult();
+          if (!tokenResult.claims.email_verified) {
+            await user.reload();
+            if (user.emailVerified) {
+              await user.getIdToken(true);
+            }
+          }
+        } catch {
+          // Ignore token refresh transient errors
+        }
+      }
       setFirebaseUser(user);
       setAuthReady(true);
       await loadWorkspace(user);
@@ -123,6 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshWorkspace = useCallback(async () => {
     if (auth.currentUser) {
       await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
     }
     await loadWorkspace(auth.currentUser);
   }, [loadWorkspace]);

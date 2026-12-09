@@ -14,7 +14,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase.ts';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase.ts';
 import { emailToKey, sanitizeImageUrl } from '../lib/format.ts';
 import {
   computeInventoryDifference,
@@ -59,6 +59,22 @@ function parseDateInput(dateStr: string): Timestamp {
     return Timestamp.now();
   }
   return Timestamp.fromDate(parsed);
+}
+
+async function ensureFreshVerifiedToken(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    const tokenRes = await user.getIdTokenResult();
+    if (!tokenRes.claims.email_verified) {
+      await user.reload();
+      if (user.emailVerified) {
+        await user.getIdToken(true);
+      }
+    }
+  } catch {
+    // Ignore transient token refresh failures and let Firestore evaluate the request
+  }
 }
 
 // --- Profil, Entreprise & Invitations ---
@@ -241,6 +257,7 @@ export async function bootstrapOwnerWorkspace(params: {
   });
 
   try {
+    await ensureFreshVerifiedToken();
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}`);
@@ -297,6 +314,7 @@ export async function acceptEmployeeInvitation(params: {
   });
 
   try {
+    await ensureFreshVerifiedToken();
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `invitations/${invitation.id}`);
