@@ -109,7 +109,7 @@ export const LoginPage: React.FC = () => {
         }
         await signUpWithEmail(fullName, email, password);
         setInfoMessage(
-          'Compte créé. Un e-mail de vérification vient de vous être envoyé.'
+          'Compte créé. Un code de validation à 4 chiffres vient de vous être envoyé par e-mail.'
         );
       } else {
         if (!password) {
@@ -482,13 +482,44 @@ export const LoginPage: React.FC = () => {
 };
 
 export const OnboardingPage: React.FC = () => {
-  const { firebaseUser, pendingInvitation, refreshWorkspace, signOut } = useAuth();
+  const {
+    firebaseUser,
+    pendingInvitation,
+    refreshWorkspace,
+    signOut,
+    sendVerificationCode,
+    verifyEmailCode,
+    sendVerificationLinkFallback,
+    otpLastSentAt,
+    otpCooldownSeconds,
+    otpError,
+    otpNeedsFallback,
+    clearOtpError,
+  } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [digits, setDigits] = useState<string[]>(['', '', '', '']);
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [fallbackSending, setFallbackSending] = useState(false);
+  const [fallbackSent, setFallbackSent] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const digitRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+
+  React.useEffect(() => {
+    if (!otpLastSentAt) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpLastSentAt]);
 
   const {
     register,
     handleSubmit,
+    setValue,
+    getValues,
     formState: { errors },
   } = useForm<OnboardingForm>({
     resolver: zodResolver(onboardingSchema),
@@ -501,35 +532,259 @@ export const OnboardingPage: React.FC = () => {
     },
   });
 
+  React.useEffect(() => {
+    if (firebaseUser?.displayName && !getValues('fullName')) {
+      setValue('fullName', firebaseUser.displayName);
+    }
+  }, [firebaseUser?.displayName, getValues, setValue]);
+
   if (!firebaseUser) return null;
 
   if (!firebaseUser.emailVerified) {
+    const code = digits.join('');
+    const cooldownRemaining = otpLastSentAt
+      ? Math.max(0, Math.ceil((otpLastSentAt + otpCooldownSeconds * 1000 - nowMs) / 1000))
+      : 0;
+    const displayOtpError = error || otpError;
+
+    const handleDigitChange = (index: number, raw: string) => {
+      const cleaned = raw.replace(/\D/g, '');
+      setError(null);
+      clearOtpError();
+      setResendMessage(null);
+
+      if (cleaned.length > 1) {
+        const next = ['', '', '', ''];
+        for (let i = 0; i < 4; i += 1) {
+          next[i] = cleaned[i] || '';
+        }
+        setDigits(next);
+        const focusIdx = Math.min(cleaned.length, 3);
+        digitRefs.current[focusIdx]?.focus();
+        return;
+      }
+
+      const next = [...digits];
+      next[index] = cleaned;
+      setDigits(next);
+      if (cleaned && index < 3) {
+        digitRefs.current[index + 1]?.focus();
+      }
+    };
+
+    const handleDigitKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Backspace' && !digits[index] && index > 0) {
+        e.preventDefault();
+        const next = [...digits];
+        next[index - 1] = '';
+        setDigits(next);
+        digitRefs.current[index - 1]?.focus();
+      } else if (e.key === 'ArrowLeft' && index > 0) {
+        digitRefs.current[index - 1]?.focus();
+      } else if (e.key === 'ArrowRight' && index < 3) {
+        digitRefs.current[index + 1]?.focus();
+      }
+    };
+
+    const handleDigitPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+      const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 4);
+      if (!pasted) return;
+      e.preventDefault();
+      const next = ['', '', '', ''];
+      for (let i = 0; i < 4; i += 1) {
+        next[i] = pasted[i] || '';
+      }
+      setDigits(next);
+      setError(null);
+      clearOtpError();
+      digitRefs.current[Math.min(pasted.length - 1, 3)]?.focus();
+    };
+
+    const handleVerifySubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setError(null);
+      clearOtpError();
+      setResendMessage(null);
+
+      if (!/^\d{4}$/.test(code)) {
+        setError('Saisissez les 4 chiffres du code reçu par e-mail.');
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await verifyEmailCode(code);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Code de validation incorrect.');
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    const handleResendCode = async () => {
+      if (resending || cooldownRemaining > 0) return;
+      setError(null);
+      clearOtpError();
+      setResendMessage(null);
+      setResending(true);
+      try {
+        const sent = await sendVerificationCode();
+        if (sent) {
+          setDigits(['', '', '', '']);
+          setResendMessage('Un nouveau code à 4 chiffres vient de vous être envoyé.');
+          digitRefs.current[0]?.focus();
+        }
+      } finally {
+        setResending(false);
+      }
+    };
+
+    const handleSendFallbackLink = async () => {
+      if (fallbackSending) return;
+      setError(null);
+      clearOtpError();
+      setResendMessage(null);
+      setFallbackSending(true);
+      try {
+        await sendVerificationLinkFallback();
+        setFallbackSent(true);
+        setResendMessage(
+          'Un lien de confirmation Firebase vient de vous être envoyé. Cliquez dessus puis validez ci-dessous.'
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Impossible d'envoyer le lien de confirmation Firebase."
+        );
+      } finally {
+        setFallbackSending(false);
+      }
+    };
+
     return (
       <div className="min-h-screen bg-[var(--sf-bg)] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[var(--sf-card)] border border-[var(--sf-border)] rounded-[24px] p-7 space-y-4 shadow-[var(--sf-shadow)]">
-          <h1 className="font-display text-xl font-bold text-[var(--sf-fg)]">
-            Vérifiez votre adresse e-mail
-          </h1>
+        <div className="max-w-md w-full bg-[var(--sf-card)] border border-[var(--sf-border)] rounded-[24px] p-7 sm:p-8 space-y-5 shadow-[var(--sf-shadow)]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <img src="/icon.svg" alt="STOCKFLOW" className="w-8 h-8 rounded-xl" />
+              <h1 className="font-display text-xl font-bold text-[var(--sf-fg)]">
+                Validez votre adresse e-mail
+              </h1>
+            </div>
+          </div>
+
           <p className="text-sm text-[var(--sf-fg-muted)] leading-relaxed">
-            Un lien de confirmation a été envoyé à{' '}
-            <strong className="text-[var(--sf-fg)]">{firebaseUser.email}</strong>. Cliquez dessus
-            puis actualisez cette page pour sécuriser votre accès.
+            Saisissez le code à 4 chiffres envoyé à{' '}
+            <strong className="text-[var(--sf-fg)]">{firebaseUser.email}</strong> pour activer
+            votre compte. Pensez à vérifier vos courriers indésirables si besoin.
           </p>
-          <div className="flex flex-wrap gap-3 pt-2">
+
+          {displayOtpError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#D94A4A]/10 border border-[#D94A4A]/25 text-xs text-[var(--sf-out)] leading-relaxed"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{displayOtpError}</span>
+            </div>
+          )}
+
+          {resendMessage && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#15966B]/10 border border-[#15966B]/25 text-xs text-[var(--sf-ok)] leading-relaxed"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{resendMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleVerifySubmit} className="space-y-5">
+            <div className="grid grid-cols-4 gap-3" role="group" aria-label="Code à 4 chiffres">
+              {digits.map((digit, index) => (
+                <input
+                  key={index}
+                  ref={(el) => {
+                    digitRefs.current[index] = el;
+                  }}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                  maxLength={1}
+                  aria-label={`Chiffre ${index + 1} sur 4`}
+                  value={digit}
+                  onChange={(e) => handleDigitChange(index, e.target.value)}
+                  onKeyDown={(e) => handleDigitKeyDown(index, e)}
+                  onPaste={handleDigitPaste}
+                  className="h-14 w-full text-center font-mono text-2xl font-bold rounded-2xl bg-[var(--sf-input)] border border-[var(--sf-border)] text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/35 focus:border-[#3267D6]"
+                />
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting || code.length < 4}
+              className="sf-primary w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium disabled:opacity-60 min-h-[44px]"
+            >
+              {submitting ? 'Vérification...' : 'Valider le code'}
+              {!submitting && <ArrowRight className="w-4 h-4" />}
+            </button>
+          </form>
+
+          {(otpNeedsFallback || fallbackSent) && (
+            <div className="p-3.5 rounded-2xl bg-[var(--sf-bg)] border border-[var(--sf-border)] space-y-2.5">
+              <p className="text-xs text-[var(--sf-fg-muted)] leading-relaxed">
+                En attendant la configuration complète de l&apos;envoi de code à 4 chiffres, vous
+                pouvez confirmer votre compte via le lien Firebase :
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={fallbackSending}
+                  onClick={handleSendFallbackLink}
+                  className="sf-ghost inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium disabled:opacity-55"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  {fallbackSending ? 'Envoi...' : 'Recevoir le lien Firebase'}
+                </button>
+                {fallbackSent && (
+                  <button
+                    type="button"
+                    onClick={refreshWorkspace}
+                    className="sf-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    J&apos;ai confirmé mon e-mail
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-[var(--sf-border)] flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
-              onClick={refreshWorkspace}
-              className="sf-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium"
+              disabled={resending || cooldownRemaining > 0}
+              onClick={handleResendCode}
+              className="sf-ghost inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium disabled:opacity-55"
             >
-              <RefreshCw className="w-4 h-4" />
-              J&apos;ai vérifié mon e-mail
+              <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
+              {resending
+                ? 'Envoi...'
+                : cooldownRemaining > 0
+                ? `Renvoyer le code (${cooldownRemaining}s)`
+                : otpLastSentAt
+                ? 'Renvoyer le code'
+                : 'Envoyer un code'}
             </button>
             <button
               type="button"
               onClick={signOut}
-              className="sf-ghost inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sf-fg-muted)] hover:text-[var(--sf-fg)]"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
               Déconnexion
             </button>
           </div>
