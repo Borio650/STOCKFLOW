@@ -3,18 +3,15 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
-  onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut as firebaseSignOut,
   updatePassword,
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase.ts';
+import { auth, loginWithGoogle, logout, watchAuthState } from '../lib/firebase.ts';
 import {
   fetchPendingInvitationForEmail,
   fetchUserWorkspace,
@@ -112,7 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const unsub = watchAuthState(async (user) => {
       if (user) {
         try {
           const tokenResult = await user.getIdTokenResult();
@@ -144,8 +141,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithGoogle = async (remember = true) => {
     setAuthError(null);
     try {
-      await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
-      await signInWithPopup(auth, googleAuthProvider);
+      if (!remember) {
+        await setPersistence(auth, browserSessionPersistence);
+      }
+      await loginWithGoogle();
     } catch (err) {
       setAuthError(translateFirebaseAuthError(err));
       throw err;
@@ -199,7 +198,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     setAuthError(null);
-    await firebaseSignOut(auth);
+    await logout();
   };
 
   return (
