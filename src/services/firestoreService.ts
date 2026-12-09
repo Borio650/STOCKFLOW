@@ -9,6 +9,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -197,8 +198,9 @@ export async function bootstrapOwnerWorkspace(params: {
   currency: CurrencyCode;
 }): Promise<void> {
   const businessId = makeId('biz');
-  const batch = writeBatch(db);
   const now = serverTimestamp();
+
+  const existingUserSnap = await getDoc(doc(db, 'users', params.uid));
 
   const businessPayload: Record<string, unknown> = {
     id: businessId,
@@ -212,7 +214,13 @@ export async function bootstrapOwnerWorkspace(params: {
   if (params.phone?.trim()) businessPayload.phone = params.phone.trim();
   if (params.address?.trim()) businessPayload.address = params.address.trim();
 
-  batch.set(doc(db, 'businesses', businessId), businessPayload);
+  try {
+    await setDoc(doc(db, 'businesses', businessId), businessPayload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `businesses/${businessId}`);
+  }
+
+  const batch = writeBatch(db);
 
   batch.set(doc(db, 'businesses', businessId, 'members', params.uid), {
     uid: params.uid,
@@ -229,21 +237,31 @@ export async function bootstrapOwnerWorkspace(params: {
     updatedAt: now,
   });
 
-  batch.set(doc(db, 'users', params.uid), {
-    uid: params.uid,
-    fullName: params.fullName.trim(),
-    email: params.email.trim().toLowerCase(),
-    role: 'OWNER',
-    businessId,
-    isActive: true,
-    createdAt: now,
-    updatedAt: now,
-  });
+  if (existingUserSnap.exists()) {
+    batch.update(doc(db, 'users', params.uid), {
+      fullName: params.fullName.trim(),
+      role: 'OWNER',
+      businessId,
+      isActive: true,
+      updatedAt: now,
+    });
+  } else {
+    batch.set(doc(db, 'users', params.uid), {
+      uid: params.uid,
+      fullName: params.fullName.trim(),
+      email: params.email.trim().toLowerCase(),
+      role: 'OWNER',
+      businessId,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   try {
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}`);
+    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}/members/${params.uid}`);
   }
 }
 
@@ -254,6 +272,7 @@ export async function acceptEmployeeInvitation(params: {
   invitation: Invitation;
 }): Promise<void> {
   const { invitation } = params;
+  const existingUserSnap = await getDoc(doc(db, 'users', params.uid));
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
@@ -285,16 +304,26 @@ export async function acceptEmployeeInvitation(params: {
     updatedAt: now,
   });
 
-  batch.set(doc(db, 'users', params.uid), {
-    uid: params.uid,
-    fullName: params.fullName.trim() || invitation.fullName,
-    email: params.email.trim().toLowerCase(),
-    role: 'EMPLOYEE',
-    businessId: invitation.businessId,
-    isActive: true,
-    createdAt: now,
-    updatedAt: now,
-  });
+  if (existingUserSnap.exists()) {
+    batch.update(doc(db, 'users', params.uid), {
+      fullName: params.fullName.trim() || invitation.fullName,
+      role: 'EMPLOYEE',
+      businessId: invitation.businessId,
+      isActive: true,
+      updatedAt: now,
+    });
+  } else {
+    batch.set(doc(db, 'users', params.uid), {
+      uid: params.uid,
+      fullName: params.fullName.trim() || invitation.fullName,
+      email: params.email.trim().toLowerCase(),
+      role: 'EMPLOYEE',
+      businessId: invitation.businessId,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   try {
     await batch.commit();
