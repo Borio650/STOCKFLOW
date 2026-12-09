@@ -9,13 +9,12 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase.ts';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase.ts';
 import { emailToKey, sanitizeImageUrl } from '../lib/format.ts';
 import {
   computeInventoryDifference,
@@ -60,22 +59,6 @@ function parseDateInput(dateStr: string): Timestamp {
     return Timestamp.now();
   }
   return Timestamp.fromDate(parsed);
-}
-
-async function ensureFreshVerifiedToken(): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) return;
-  try {
-    const tokenRes = await user.getIdTokenResult();
-    if (!tokenRes.claims.email_verified) {
-      await user.reload();
-      if (user.emailVerified) {
-        await user.getIdToken(true);
-      }
-    }
-  } catch {
-    // Ignore transient token refresh failures and let Firestore evaluate the request
-  }
 }
 
 // --- Profil, Entreprise & Invitations ---
@@ -213,9 +196,8 @@ export async function bootstrapOwnerWorkspace(params: {
   address?: string;
   currency: CurrencyCode;
 }): Promise<void> {
-  await ensureFreshVerifiedToken();
-
   const businessId = makeId('biz');
+  const batch = writeBatch(db);
   const now = serverTimestamp();
 
   const businessPayload: Record<string, unknown> = {
@@ -230,13 +212,7 @@ export async function bootstrapOwnerWorkspace(params: {
   if (params.phone?.trim()) businessPayload.phone = params.phone.trim();
   if (params.address?.trim()) businessPayload.address = params.address.trim();
 
-  try {
-    await setDoc(doc(db, 'businesses', businessId), businessPayload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `businesses/${businessId}`);
-  }
-
-  const batch = writeBatch(db);
+  batch.set(doc(db, 'businesses', businessId), businessPayload);
 
   batch.set(doc(db, 'businesses', businessId, 'members', params.uid), {
     uid: params.uid,
@@ -267,7 +243,7 @@ export async function bootstrapOwnerWorkspace(params: {
   try {
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}/members/${params.uid}`);
+    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}`);
   }
 }
 
@@ -321,7 +297,6 @@ export async function acceptEmployeeInvitation(params: {
   });
 
   try {
-    await ensureFreshVerifiedToken();
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `invitations/${invitation.id}`);
