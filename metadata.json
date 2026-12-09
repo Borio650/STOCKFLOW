@@ -1,0 +1,6 @@
+{
+  "name": "STOCKFLOW",
+  "description": "Logiciel intelligent et accessible de gestion de stock pour commerces, boutiques et magasins.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

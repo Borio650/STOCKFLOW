@@ -1,0 +1,265 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-navy: #172B4D;
+  --color-cobalt: #3267D6;
+  --color-canvas: #F8F9FC;
+  --color-surface: #FFFFFF;
+  --color-slate-secondary: #64748B;
+  --color-stock-ok: #15966B;
+  --color-stock-warn: #E89A35;
+  --color-stock-out: #D94A4A;
+}
+
+:root {
+  --sf-950: #172B4D;
+  --sf-800: #1E3A6E;
+  --sf-700: #3267D6;
+  --sf-600: #4A7CE0;
+  --sf-400: #7DA3EC;
+  --sf-100: #EBF1FC;
+
+  --sf-bg: #EAEEF5;
+  --sf-muted: #F8F9FC;
+  --sf-card: #FFFFFF;
+  --sf-input: #FFFFFF;
+  --sf-fg: #172B4D;
+  --sf-fg-muted: #64748B;
+  --sf-faint: #64748B;
+  --sf-hatch: #94A3B8;
+  --sf-border: #E2E8F0;
+  --sf-border-soft: #F1F5F9;
+
+  --sf-text: #1E3A6E;
+  --sf-mark: #3267D6;
+  --sf-strong: #172B4D;
+  --sf-line: #CBD5E1;
+  --sf-soft: #EBF1FC;
+  --sf-mark-bg: #DBEAFE;
+
+  --sf-ok: #15966B;
+  --sf-warn: #C57B1A;
+  --sf-out: #D94A4A;
+
+  --sf-deep: #0F203D;
+  --sf-swirl-ring: rgba(125, 163, 236, 0.16);
+  --sf-shadow: 0 1px 2px rgb(23 43 77 / 0.04), 0 8px 24px -12px rgb(23 43 77 / 0.10);
+  --sf-pop: 0 0 0 1px var(--sf-border), 0 24px 60px -20px rgb(23 43 77 / 0.30);
+
+  color-scheme: light;
+}
+
+.dark {
+  --sf-bg: #080E1A;
+  --sf-muted: #0F172A;
+  --sf-card: #162238;
+  --sf-input: #101A2D;
+  --sf-fg: #F1F5F9;
+  --sf-fg-muted: #94A3B8;
+  --sf-faint: #94A3B8;
+  --sf-hatch: #475569;
+  --sf-border: #23334F;
+  --sf-border-soft: #1D2B44;
+
+  --sf-text: #93B4F5;
+  --sf-mark: #6090EA;
+  --sf-strong: #DBEAFE;
+  --sf-line: rgba(125, 163, 236, 0.35);
+  --sf-soft: rgba(50, 103, 214, 0.22);
+  --sf-mark-bg: rgba(50, 103, 214, 0.38);
+
+  --sf-ok: #29C48E;
+  --sf-warn: #F0B45A;
+  --sf-out: #F27474;
+
+  --sf-deep: #0B182E;
+  --sf-swirl-ring: rgba(125, 163, 236, 0.18);
+  --sf-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 14px 30px -16px rgb(0 0 0 / 0.72);
+  --sf-pop: 0 0 0 1px var(--sf-border), 0 24px 60px -20px rgb(0 0 0 / 0.8);
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--sf-bg);
+    color: var(--sf-fg);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Utilities inspirées de la direction artistique structurée, 100% Bleu Nuit & Bleu Moyen */
+.sf-focus:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--sf-card), 0 0 0 5px var(--sf-600);
+}
+
+.sf-focus-in:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--sf-600);
+}
+
+.sf-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--sf-hatch) 55%, transparent) transparent;
+}
+
+.sf-noscroll {
+  scrollbar-width: none;
+}
+.sf-noscroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sf-primary {
+  color: #FFFFFF;
+  background: linear-gradient(180deg, var(--sf-700), var(--sf-950));
+}
+.sf-primary:hover {
+  background: linear-gradient(180deg, var(--sf-600), var(--sf-800));
+}
+
+.sf-ghost {
+  color: var(--sf-fg);
+  background: var(--sf-card);
+  box-shadow: inset 0 0 0 1.5px var(--sf-line);
+}
+.sf-ghost:hover {
+  background: var(--sf-soft);
+}
+
+.sf-chip {
+  box-shadow: inset 0 0 0 1.5px var(--sf-line);
+}
+.sf-chip:hover {
+  background: var(--sf-soft);
+}
+
+.sf-hero {
+  color: #FFFFFF;
+  background: linear-gradient(135deg, #1E3A6E 0%, #172B4D 100%);
+  box-shadow: 0 14px 30px -16px rgba(23, 43, 77, 0.65);
+}
+.sf-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(90% 80% at 100% 100%, rgba(50, 103, 214, 0.42), transparent 60%);
+}
+
+.sf-swirl {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #F1F5F9;
+  background: var(--sf-deep);
+}
+.sf-swirl::before {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  z-index: -1;
+  background:
+    repeating-radial-gradient(circle at 78% 70%, transparent 0 14px, var(--sf-swirl-ring) 15px 16px),
+    radial-gradient(70% 60% at 85% 85%, #3267D6, transparent 70%),
+    radial-gradient(60% 50% at 10% 0%, #172B4D, transparent 70%);
+}
+
+.sf-hatch {
+  background: repeating-linear-gradient(-45deg, var(--sf-hatch) 0 2.4px, transparent 2.4px 8px);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sf-hatch) 35%, transparent);
+}
+
+.sf-sw-hatch {
+  background: repeating-linear-gradient(-45deg, var(--sf-hatch) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sf-hatch) 40%, transparent);
+}
+
+.sf-stem::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1px;
+  height: 10px;
+  transform: translateX(-50%);
+  background: var(--sf-hatch);
+}
+
+.sf-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "s1 s2"
+    "s3 s4"
+    "an an"
+    "re re"
+    "pg pg"
+    "al al"
+    "mv mv";
+}
+
+@media (min-width: 768px) {
+  .sf-grid {
+    gap: 16px;
+    grid-template-areas:
+      "s1 s2"
+      "s3 s4"
+      "an an"
+      "re pg"
+      "al al"
+      "mv mv";
+  }
+}
+
+@media (min-width: 1280px) {
+  .sf-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+      "s1 s1 s1 s2 s2 s2 s3 s3 s3 s4 s4 s4"
+      "an an an an an an re re re pg pg pg"
+      "al al al al al mv mv mv mv mv mv mv";
+  }
+}
+
+mark {
+  background: var(--sf-mark-bg);
+  color: inherit;
+  border-radius: 3px;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
