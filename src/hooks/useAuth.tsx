@@ -59,6 +59,8 @@ function translateFirebaseAuthError(err: unknown): string {
       return 'Trop de tentatives. Veuillez patienter quelques instants avant de réessayer.';
     case 'auth/popup-closed-by-user':
       return 'La fenêtre de connexion Google a été fermée avant la validation.';
+    case 'auth/unauthorized-domain':
+      return "Ce domaine n'est pas encore autorisé dans Firebase Authentication. Ajoutez votre nom de domaine Vercel dans Firebase Console > Authentication > Paramètres > Domaines autorisés.";
     case 'auth/operation-not-allowed':
       return "La connexion par e-mail/mot de passe n'est pas encore activée dans la console Firebase (Authentication > Méthodes de connexion). Utilisez « Continuer avec Google » ou activez le fournisseur E-mail/Mot de passe dans Firebase.";
     case 'auth/requires-recent-login':
