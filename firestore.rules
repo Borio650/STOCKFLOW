@@ -303,8 +303,15 @@ service cloud.firestore {
         && (
           (
             incoming().role == 'OWNER'
-            && !exists(/databases/$(database)/documents/businesses/$(incoming().businessId))
-            && getAfter(/databases/$(database)/documents/businesses/$(incoming().businessId)).data.ownerId == request.auth.uid
+            && (
+              (
+                exists(/databases/$(database)/documents/businesses/$(incoming().businessId))
+                && get(/databases/$(database)/documents/businesses/$(incoming().businessId)).data.ownerId == request.auth.uid
+              ) || (
+                !exists(/databases/$(database)/documents/businesses/$(incoming().businessId))
+                && getAfter(/databases/$(database)/documents/businesses/$(incoming().businessId)).data.ownerId == request.auth.uid
+              )
+            )
           ) || (
             incoming().role == 'EMPLOYEE'
             && exists(/databases/$(database)/documents/businesses/$(incoming().businessId))
@@ -414,7 +421,15 @@ service cloud.firestore {
               && incoming().canManageProducts == true
               && incoming().canRunInventory == true
               && incoming().canViewReports == true
-              && getAfter(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid
+              && (
+                (
+                  exists(/databases/$(database)/documents/businesses/$(businessId))
+                  && get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid
+                ) || (
+                  !exists(/databases/$(database)/documents/businesses/$(businessId))
+                  && getAfter(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid
+                )
+              )
             ) || (
               incoming().role == 'EMPLOYEE'
               && incoming().isActive == true

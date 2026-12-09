@@ -9,6 +9,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -212,8 +213,9 @@ export async function bootstrapOwnerWorkspace(params: {
   address?: string;
   currency: CurrencyCode;
 }): Promise<void> {
+  await ensureFreshVerifiedToken();
+
   const businessId = makeId('biz');
-  const batch = writeBatch(db);
   const now = serverTimestamp();
 
   const businessPayload: Record<string, unknown> = {
@@ -228,7 +230,13 @@ export async function bootstrapOwnerWorkspace(params: {
   if (params.phone?.trim()) businessPayload.phone = params.phone.trim();
   if (params.address?.trim()) businessPayload.address = params.address.trim();
 
-  batch.set(doc(db, 'businesses', businessId), businessPayload);
+  try {
+    await setDoc(doc(db, 'businesses', businessId), businessPayload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `businesses/${businessId}`);
+  }
+
+  const batch = writeBatch(db);
 
   batch.set(doc(db, 'businesses', businessId, 'members', params.uid), {
     uid: params.uid,
@@ -257,10 +265,9 @@ export async function bootstrapOwnerWorkspace(params: {
   });
 
   try {
-    await ensureFreshVerifiedToken();
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}`);
+    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}/members/${params.uid}`);
   }
 }
 
