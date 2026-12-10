@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckCircle2, Moon, Sun } from 'lucide-react';
@@ -45,6 +45,7 @@ export const SettingsPage: React.FC<SettingsProps> = ({
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm<BizForm>({
     resolver: zodResolver(businessSettingsSchema),
@@ -57,6 +58,30 @@ export const SettingsPage: React.FC<SettingsProps> = ({
       compactTables: Boolean(business.compactTables),
     },
   });
+
+  useEffect(() => {
+    reset({
+      name: business.name,
+      logoUrl: business.logoUrl ?? '',
+      phone: business.phone ?? '',
+      address: business.address ?? '',
+      currency: business.currency,
+      compactTables: Boolean(business.compactTables),
+    });
+  }, [
+    business.id,
+    business.name,
+    business.logoUrl,
+    business.phone,
+    business.address,
+    business.currency,
+    business.compactTables,
+    reset,
+  ]);
+
+  useEffect(() => {
+    setFullName(member.fullName);
+  }, [member.fullName]);
 
   const onSaveBusiness = async (values: BizForm) => {
     setSavingBiz(true);
@@ -91,8 +116,12 @@ export const SettingsPage: React.FC<SettingsProps> = ({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      if (fullName.trim().length >= 2 && fullName.trim() !== member.fullName) {
-        await updateOwnProfileName(business.id, member.uid, fullName);
+      const trimmedName = fullName.trim();
+      if (trimmedName.length < 2) {
+        throw new Error('Le nom affiché doit contenir au moins 2 caractères.');
+      }
+      if (trimmedName !== member.fullName) {
+        await updateOwnProfileName(business.id, member.uid, trimmedName);
       }
       if (newPassword) {
         if (newPassword.length < 6) {

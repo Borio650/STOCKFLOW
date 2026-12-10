@@ -23,29 +23,26 @@ import type { Business, BusinessMember, Invitation, UserProfile } from '../types
 
 interface AuthContextValue {
   firebaseUser: User | null;
+  userDisplayName: string;
+  emailVerified: boolean;
   authReady: boolean;
   workspaceLoading: boolean;
+  workspaceError: string | null;
   profile: UserProfile | null;
   business: Business | null;
   member: BusinessMember | null;
   pendingInvitation: Invitation | null;
   authError: string | null;
-  otpLastSentAt: number | null;
-  otpCooldownSeconds: number;
-  otpError: string | null;
-  otpNeedsFallback: boolean;
   clearAuthError: () => void;
-  clearOtpError: () => void;
+  clearWorkspaceError: () => void;
   signInWithGoogle: (remember?: boolean) => Promise<void>;
   signInWithEmail: (email: string, password: string, remember?: boolean) => Promise<void>;
   signUpWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
-  sendVerificationCode: () => Promise<boolean>;
-  verifyEmailCode: (code: string) => Promise<void>;
-  sendVerificationLinkFallback: () => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
   sendResetPassword: (email: string) => Promise<void>;
   changePassword: (newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
-  refreshWorkspace: () => Promise<void>;
+  refreshWorkspace: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -84,22 +81,20 @@ function translateFirebaseAuthError(err: unknown): string {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [userDisplayName, setUserDisplayName] = useState('');
+  const [emailVerified, setEmailVerified] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
   const [member, setMember] = useState<BusinessMember | null>(null);
   const [pendingInvitation, setPendingInvitation] = useState<Invitation | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [otpChallengeToken, setOtpChallengeToken] = useState<string | null>(null);
-  const [otpLastSentAt, setOtpLastSentAt] = useState<number | null>(null);
-  const [otpCooldownSeconds, setOtpCooldownSeconds] = useState<number>(45);
-  const [otpError, setOtpError] = useState<string | null>(null);
-  const [otpNeedsFallback, setOtpNeedsFallback] = useState<boolean>(false);
-
   const loadWorkspace = useCallback(async (user: User | null) => {
-    if (!user) {
+    setWorkspaceError(null);
+    if (!user || !user.emailVerified) {
       setProfile(null);
       setBusiness(null);
       setMember(null);
@@ -113,7 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile(ws.profile);
       setBusiness(ws.business);
       setMember(ws.member);
-      if (!ws.profile && user.email && user.emailVerified) {
+      if (!ws.profile && user.email) {
         const inv = await fetchPendingInvitationForEmail(user.email);
         setPendingInvitation(inv);
       } else {
@@ -121,7 +116,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (err) {
       console.error('Erreur chargement espace de travail:', err);
-      setAuthError('Impossible de charger votre espace commerce.');
+      setWorkspaceError(
+        'Impossible de charger votre espace commerce. Vérifiez votre connexion et réessayez.'
+      );
     } finally {
       setWorkspaceLoading(false);
     }
@@ -130,146 +127,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
+      setUserDisplayName((prev) => user?.displayName?.trim() || (user ? prev : ''));
+      setEmailVerified(Boolean(user?.emailVerified));
       setAuthReady(true);
       await loadWorkspace(user);
     });
     return unsub;
   }, [loadWorkspace]);
 
-  const refreshWorkspace = useCallback(async () => {
+  const refreshWorkspace = useCallback(async (): Promise<boolean> => {
+    let verified = false;
     if (auth.currentUser) {
       await auth.currentUser.reload();
       await auth.currentUser.getIdToken(true);
+      verified = Boolean(auth.currentUser.emailVerified);
       setFirebaseUser(auth.currentUser);
+      setUserDisplayName(auth.currentUser.displayName?.trim() || '');
+      setEmailVerified(verified);
+    } else {
+      setEmailVerified(false);
+      setUserDisplayName('');
     }
     await loadWorkspace(auth.currentUser);
+    return verified;
   }, [loadWorkspace]);
 
-  const requestOtpForUser = useCallback(
-    async (user: User, fullNameOverride?: string): Promise<boolean> => {
-      setOtpError(null);
-      try {
-        const idToken = await user.getIdToken();
-        const res = await fetch('/api/auth/send-verification-code', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
-            fullName: fullNameOverride ?? user.displayName ?? '',
-          }),
-        });
-
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          alreadyVerified?: boolean;
-          fallbackRequired?: boolean;
-          challengeToken?: string;
-          cooldownSeconds?: number;
-          retryAfterSeconds?: number;
-          code?: string;
-          error?: string;
-        };
-
-        if (data.alreadyVerified) {
-          await refreshWorkspace();
-          return true;
-        }
-
-        if (!res.ok || data.ok === false) {
-          if (typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0) {
-            setOtpCooldownSeconds(data.retryAfterSeconds);
-            setOtpLastSentAt(Date.now());
-          }
-          if (
-            data.fallbackRequired ||
-            data.code === 'EMAIL_PROVIDER_NOT_CONFIGURED' ||
-            data.code === 'EMAIL_DELIVERY_FAILED' ||
-            res.status >= 500
-          ) {
-            setOtpNeedsFallback(true);
-          }
-          if (data.code !== 'EMAIL_PROVIDER_NOT_CONFIGURED') {
-            setOtpError(data.error || "Impossible d'envoyer le code de validation.");
-          }
-          return false;
-        }
-
-        setOtpNeedsFallback(false);
-        if (typeof data.challengeToken === 'string') {
-          setOtpChallengeToken(data.challengeToken);
-        }
-        setOtpCooldownSeconds(typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 45);
-        setOtpLastSentAt(Date.now());
-        return true;
-      } catch {
-        setOtpNeedsFallback(true);
-        setOtpError("Impossible de contacter le serveur pour envoyer le code à 4 chiffres.");
-        return false;
-      }
-    },
-    [refreshWorkspace]
-  );
-
-  const sendVerificationCode = useCallback(async (): Promise<boolean> => {
-    if (!auth.currentUser) {
-      setOtpError('Utilisateur non connecté.');
-      return false;
-    }
-    return requestOtpForUser(auth.currentUser);
-  }, [requestOtpForUser]);
-
-  const verifyEmailCode = useCallback(
-    async (code: string): Promise<void> => {
-      if (!auth.currentUser) {
-        throw new Error('Utilisateur non connecté.');
-      }
-      setOtpError(null);
-
-      const idToken = await auth.currentUser.getIdToken();
-      const res = await fetch('/api/auth/verify-verification-code', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          code: code.trim(),
-          challengeToken: otpChallengeToken ?? '',
-        }),
-      });
-
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        fallbackRequired?: boolean;
-        code?: string;
-        error?: string;
-      };
-
-      if (!res.ok || data.ok === false) {
-        if (
-          data.fallbackRequired ||
-          data.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' ||
-          res.status >= 500
-        ) {
-          setOtpNeedsFallback(true);
-        }
-        const msg = data.error || 'Code de validation incorrect.';
-        setOtpError(msg);
-        throw new Error(msg);
-      }
-
-      setOtpChallengeToken(null);
-      setOtpLastSentAt(null);
-      setOtpError(null);
-      setOtpNeedsFallback(false);
-      await refreshWorkspace();
-    },
-    [otpChallengeToken, refreshWorkspace]
-  );
-
-  const sendVerificationLinkFallback = useCallback(async (): Promise<void> => {
+  const resendVerificationEmail = useCallback(async (): Promise<void> => {
     if (!auth.currentUser) {
       throw new Error('Utilisateur non connecté.');
     }
@@ -293,7 +176,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signInWithEmail = async (email: string, password: string, remember = true) => {
     setAuthError(null);
-    setOtpError(null);
     try {
       await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
       await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -306,16 +188,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signUpWithEmail = async (fullName: string, email: string, password: string) => {
     setAuthError(null);
-    setOtpError(null);
-    setOtpNeedsFallback(false);
-    setOtpChallengeToken(null);
-    setOtpLastSentAt(null);
     try {
       const cleanName = fullName.trim();
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       await updateProfile(cred.user, { displayName: cleanName });
       setFirebaseUser(cred.user);
-      await requestOtpForUser(cred.user, cleanName);
+      setUserDisplayName(cleanName);
+      await sendEmailVerification(cred.user);
     } catch (err) {
       const msg = translateFirebaseAuthError(err);
       setAuthError(msg);
@@ -345,10 +224,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     setAuthError(null);
-    setOtpError(null);
-    setOtpNeedsFallback(false);
-    setOtpChallengeToken(null);
-    setOtpLastSentAt(null);
+    setWorkspaceError(null);
+    setUserDisplayName('');
     await firebaseSignOut(auth);
   };
 
@@ -356,25 +233,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         firebaseUser,
+        userDisplayName,
+        emailVerified,
         authReady,
         workspaceLoading,
+        workspaceError,
         profile,
         business,
         member,
         pendingInvitation,
         authError,
-        otpLastSentAt,
-        otpCooldownSeconds,
-        otpError,
-        otpNeedsFallback,
         clearAuthError: () => setAuthError(null),
-        clearOtpError: () => setOtpError(null),
+        clearWorkspaceError: () => setWorkspaceError(null),
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
-        sendVerificationCode,
-        verifyEmailCode,
-        sendVerificationLinkFallback,
+        resendVerificationEmail,
         sendResetPassword,
         changePassword,
         signOut,

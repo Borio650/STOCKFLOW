@@ -3,10 +3,6 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  handleSendVerificationCode,
-  handleVerifyVerificationCode,
-} from './server/emailVerification.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,33 +23,6 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
-  });
-
-  app.post('/api/auth/send-verification-code', async (req: Request, res: Response) => {
-    try {
-      const result = await handleSendVerificationCode({
-        authHeader: req.headers.authorization,
-        body: req.body,
-        clientIp: req.ip,
-      });
-      res.status(result.status).json(result.body);
-    } catch (err) {
-      console.error('send-verification-code error:', err instanceof Error ? err.message : err);
-      res.status(500).json({ error: "Impossible d'envoyer le code de vérification." });
-    }
-  });
-
-  app.post('/api/auth/verify-verification-code', async (req: Request, res: Response) => {
-    try {
-      const result = await handleVerifyVerificationCode({
-        authHeader: req.headers.authorization,
-        body: req.body,
-      });
-      res.status(result.status).json(result.body);
-    } catch (err) {
-      console.error('verify-verification-code error:', err instanceof Error ? err.message : err);
-      res.status(500).json({ error: 'Impossible de vérifier le code.' });
-    }
   });
 
   if (process.env.NODE_ENV !== 'production') {

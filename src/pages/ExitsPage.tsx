@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertCircle, ArrowUpRight, CheckCircle2, Package } from 'lucide-react';
@@ -50,6 +50,7 @@ export const ExitsPage: React.FC<ExitsProps> = ({
     register,
     handleSubmit,
     watch,
+    setValue,
     reset,
     formState: { errors },
   } = useForm<ExitFormValues>({
@@ -67,6 +68,13 @@ export const ExitsPage: React.FC<ExitsProps> = ({
   const requestedQty = Number(watch('quantity') || 0);
   const selectedProduct = activeProducts.find((p) => p.id === selectedProductId);
   const exceedsStock = selectedProduct ? requestedQty > selectedProduct.quantityOnHand : false;
+
+  useEffect(() => {
+    if (activeProducts.length === 0) return;
+    if (!selectedProductId || !activeProducts.some((p) => p.id === selectedProductId)) {
+      setValue('productId', activeProducts[0].id);
+    }
+  }, [activeProducts, selectedProductId, setValue]);
 
   const onSubmit = async (values: ExitFormValues) => {
     setErrorMsg(null);
@@ -252,6 +260,9 @@ export const ExitsPage: React.FC<ExitsProps> = ({
                 {...register('occurredAt')}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-input)] text-sm text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/30"
               />
+              {errors.occurredAt && (
+                <p className="mt-1 text-xs text-[var(--sf-out)]">{errors.occurredAt.message}</p>
+              )}
             </div>
 
             <div>
@@ -264,6 +275,9 @@ export const ExitsPage: React.FC<ExitsProps> = ({
                 placeholder="Client, numéro de ticket ou précision..."
                 className="w-full px-3.5 py-2 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-input)] text-sm text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/30"
               />
+              {errors.notes && (
+                <p className="mt-1 text-xs text-[var(--sf-out)]">{errors.notes.message}</p>
+              )}
             </div>
 
             <button

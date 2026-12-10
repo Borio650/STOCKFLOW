@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -95,16 +95,24 @@ export const ProductsPage: React.FC<ProductsProps> = ({
 
   const [modalOpen, setModalOpen] = useState(initialCreateOpen);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const selectedProduct = useMemo(
+    () => (selectedProductId ? products.find((p) => p.id === selectedProductId) ?? null : null),
+    [selectedProductId, products]
+  );
 
   const {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema) as never,
@@ -123,9 +131,28 @@ export const ProductsPage: React.FC<ProductsProps> = ({
     },
   });
 
+  const selectedCategoryId = watch('categoryId');
+
+  useEffect(() => {
+    if (initialCreateOpen) {
+      onConsumeInitialCreate?.();
+    }
+  }, [initialCreateOpen, onConsumeInitialCreate]);
+
+  useEffect(() => {
+    if (
+      !editingProduct &&
+      activeCategories.length > 0 &&
+      (!selectedCategoryId || !activeCategories.some((c) => c.id === selectedCategoryId))
+    ) {
+      setValue('categoryId', activeCategories[0].id);
+    }
+  }, [editingProduct, activeCategories, selectedCategoryId, setValue]);
+
   const openCreateModal = () => {
     setEditingProduct(null);
     setFormError(null);
+    setPageError(null);
     reset({
       name: '',
       sku: '',
@@ -146,6 +173,7 @@ export const ProductsPage: React.FC<ProductsProps> = ({
   const openEditModal = (product: Product) => {
     setEditingProduct(product);
     setFormError(null);
+    setPageError(null);
     reset({
       name: product.name,
       sku: product.sku,
@@ -280,6 +308,7 @@ export const ProductsPage: React.FC<ProductsProps> = ({
   const handleConfirmArchive = async () => {
     if (!archiveTarget) return;
     setSaving(true);
+    setPageError(null);
     try {
       await updateProductDetails(
         business.id,
@@ -307,7 +336,8 @@ export const ProductsPage: React.FC<ProductsProps> = ({
       setArchiveTarget(null);
       await onRefresh();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Erreur lors du changement de statut.');
+      setArchiveTarget(null);
+      setPageError(err instanceof Error ? err.message : 'Erreur lors du changement de statut.');
     } finally {
       setSaving(false);
     }
@@ -353,6 +383,20 @@ export const ProductsPage: React.FC<ProductsProps> = ({
             type="button"
             onClick={() => setFeedback(null)}
             className="text-[var(--sf-ok)] hover:opacity-75"
+            aria-label="Fermer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {pageError && (
+        <div className="p-3.5 rounded-2xl bg-[#D94A4A]/10 border border-[#D94A4A]/25 text-xs text-[var(--sf-out)] flex items-center justify-between gap-3">
+          <span>{pageError}</span>
+          <button
+            type="button"
+            onClick={() => setPageError(null)}
+            className="text-[var(--sf-out)] hover:opacity-75"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />
@@ -507,7 +551,7 @@ export const ProductsPage: React.FC<ProductsProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setSelectedProduct(p)}
+                            onClick={() => setSelectedProductId(p.id)}
                             className="p-2 rounded-full text-[var(--sf-fg-muted)] hover:text-[var(--sf-fg)] hover:bg-[var(--sf-muted)]"
                             title="Consulter la fiche"
                             aria-label={`Consulter ${p.name}`}
@@ -579,7 +623,7 @@ export const ProductsPage: React.FC<ProductsProps> = ({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setSelectedProduct(p)}
+                        onClick={() => setSelectedProductId(p.id)}
                         className="sf-ghost px-3 py-1.5 rounded-full text-xs font-medium min-h-[36px]"
                       >
                         Fiche
@@ -654,7 +698,7 @@ export const ProductsPage: React.FC<ProductsProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedProduct(null)}
+                onClick={() => setSelectedProductId(null)}
                 className="p-2 rounded-full text-[var(--sf-fg-muted)] hover:text-[var(--sf-fg)] hover:bg-[var(--sf-muted)]"
                 aria-label="Fermer la fiche"
               >

@@ -255,7 +255,7 @@ const WorkspaceApp: React.FC<{
 };
 
 const RootRouter: React.FC = () => {
-  const { firebaseUser, authReady, workspaceLoading, business, member } = useAuth();
+  const { firebaseUser, emailVerified, authReady, workspaceLoading, business, member } = useAuth();
   const [theme, setTheme] = useState<'light' | 'dark'>(readInitialTheme);
 
   useEffect(() => {
@@ -276,7 +276,7 @@ const RootRouter: React.FC = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  if (!authReady || workspaceLoading) {
+  if (!authReady || (workspaceLoading && (!firebaseUser || (emailVerified && !business && !member)))) {
     return (
       <div className="min-h-screen bg-[var(--sf-bg)] flex items-center justify-center p-6">
         <div className="flex flex-col items-center gap-3">

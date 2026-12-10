@@ -51,17 +51,26 @@ export const InventoryPage: React.FC<InventoryProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadSessions = async () => {
+  const loadSessions = async (preferredSessionId?: string) => {
     setLoading(true);
     try {
       const list = await listInventorySessions(business.id);
       setSessions(list);
+      const preferred = preferredSessionId
+        ? list.find((s) => s.id === preferredSessionId)
+        : undefined;
       const draft = list.find((s) => s.status === 'DRAFT');
-      if (draft) {
-        await openSession(draft);
-      } else if (list.length > 0 && !activeSession) {
-        await openSession(list[0]);
+      const target = preferred ?? draft ?? list[0] ?? null;
+      if (target) {
+        await openSession(target);
+      } else {
+        setActiveSession(null);
+        setItems([]);
       }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Impossible de charger les sessions d'inventaire."
+      );
     } finally {
       setLoading(false);
     }
@@ -70,8 +79,16 @@ export const InventoryPage: React.FC<InventoryProps> = ({
   const openSession = async (sess: InventorySession) => {
     setActiveSession(sess);
     setSessionNotes(sess.notes ?? '');
-    const loadedItems = await listInventoryItems(business.id, sess.id);
-    setItems(loadedItems);
+    setErrorMsg(null);
+    try {
+      const loadedItems = await listInventoryItems(business.id, sess.id);
+      setItems(loadedItems);
+    } catch (err) {
+      setItems([]);
+      setErrorMsg(
+        err instanceof Error ? err.message : "Impossible de charger les articles de la session."
+      );
+    }
   };
 
   useEffect(() => {
@@ -101,7 +118,9 @@ export const InventoryPage: React.FC<InventoryProps> = ({
   };
 
   const updateItemCount = (productId: string, countedRaw: string) => {
-    const val = countedRaw === '' ? 0 : Math.max(0, Number(countedRaw));
+    const parsed = Number(countedRaw);
+    if (countedRaw !== '' && !Number.isFinite(parsed)) return;
+    const val = countedRaw === '' ? 0 : Math.max(0, parsed);
     setItems((prev) =>
       prev.map((item) => {
         if (item.productId !== productId) return item;
@@ -135,7 +154,7 @@ export const InventoryPage: React.FC<InventoryProps> = ({
         sessionNotes
       );
       setFeedback('Brouillon d’inventaire sauvegardé.');
-      await loadSessions();
+      await loadSessions(activeSession.id);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur de sauvegarde.');
     } finally {
@@ -148,10 +167,11 @@ export const InventoryPage: React.FC<InventoryProps> = ({
     setSaving(true);
     setErrorMsg(null);
     setFeedback(null);
+    const validatedSessionId = activeSession.id;
     try {
       await validateInventorySession(
         business.id,
-        activeSession.id,
+        validatedSessionId,
         { uid: member.uid, fullName: member.fullName },
         items,
         sessionNotes
@@ -161,7 +181,7 @@ export const InventoryPage: React.FC<InventoryProps> = ({
         'Inventaire validé. Les écarts ont généré des mouvements de régularisation traçables.'
       );
       await onRefresh();
-      await loadSessions();
+      await loadSessions(validatedSessionId);
     } catch (err) {
       setConfirmOpen(false);
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la validation.');
@@ -353,6 +373,7 @@ export const InventoryPage: React.FC<InventoryProps> = ({
                       {activeSession.status === 'DRAFT' ? (
                         <input
                           type="text"
+                          maxLength={400}
                           value={item.notes ?? ''}
                           onChange={(e) => updateItemNote(item.productId, e.target.value)}
                           placeholder={
@@ -418,6 +439,7 @@ export const InventoryPage: React.FC<InventoryProps> = ({
                     </label>
                     <input
                       type="text"
+                      maxLength={400}
                       value={item.notes ?? ''}
                       onChange={(e) => updateItemNote(item.productId, e.target.value)}
                       placeholder={

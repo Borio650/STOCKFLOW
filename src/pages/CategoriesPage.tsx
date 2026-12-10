@@ -3,11 +3,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Archive, Edit3, FolderTree, Plus, Trash2, X } from 'lucide-react';
 import { z } from 'zod';
-import { deleteDoc, doc } from 'firebase/firestore';
-import { db } from '../lib/firebase.ts';
 import { canMemberPerform, isCategoryUsedByProducts } from '../lib/stockMath.ts';
 import { categorySchema } from '../lib/validation.ts';
-import { createCategory, updateCategory } from '../services/firestoreService.ts';
+import { createCategory, deleteCategory, updateCategory } from '../services/firestoreService.ts';
 import { ConfirmModal, EmptyState } from '../components/ui/DesignPrimitives.tsx';
 import { MagneticButton, MotionCard, RiseTitle } from '../components/ui/MotionPrimitives.tsx';
 import type { Business, BusinessMember, Category, Product } from '../types/stockflow.ts';
@@ -34,11 +32,17 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
   const canManage = canMemberPerform(member, 'PRODUCTS');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
-  const [viewingProductsFor, setViewingProductsFor] = useState<Category | null>(null);
+  const [viewingCategoryId, setViewingCategoryId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const viewingProductsFor = useMemo(
+    () => (viewingCategoryId ? categories.find((c) => c.id === viewingCategoryId) ?? null : null),
+    [viewingCategoryId, categories]
+  );
 
   const visibleCategories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -62,6 +66,7 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
 
   const openCreate = () => {
     setEditing(null);
+    setModalError(null);
     setErrorMsg(null);
     reset({ name: '', description: '' });
     setModalOpen(true);
@@ -69,6 +74,7 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
 
   const openEdit = (cat: Category) => {
     setEditing(cat);
+    setModalError(null);
     setErrorMsg(null);
     reset({ name: cat.name, description: cat.description ?? '' });
     setModalOpen(true);
@@ -76,7 +82,7 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
 
   const onSubmit = async (values: CategoryForm) => {
     setSaving(true);
-    setErrorMsg(null);
+    setModalError(null);
     try {
       if (editing) {
         await updateCategory(business.id, editing.id, {
@@ -96,7 +102,7 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
       setModalOpen(false);
       await onRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
+      setModalError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
     } finally {
       setSaving(false);
     }
@@ -132,12 +138,19 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
       return;
     }
     setSaving(true);
+    setErrorMsg(null);
     try {
-      await deleteDoc(doc(db, 'businesses', business.id, 'categories', deleteTarget.id));
+      await deleteCategory(
+        business.id,
+        deleteTarget.id,
+        { uid: member.uid, fullName: member.fullName },
+        deleteTarget.name
+      );
       setFeedback(`Catégorie « ${deleteTarget.name} » supprimée.`);
       setDeleteTarget(null);
       await onRefresh();
     } catch (err) {
+      setDeleteTarget(null);
       setErrorMsg(err instanceof Error ? err.message : 'Suppression impossible.');
     } finally {
       setSaving(false);
@@ -211,7 +224,7 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setViewingProductsFor(cat)}
+                    onClick={() => setViewingCategoryId(cat.id)}
                     className="mt-1.5 text-xs font-medium text-[var(--sf-mark)] hover:underline tabular-nums"
                   >
                     {linkedProducts.length} produit{linkedProducts.length > 1 ? 's' : ''} associé
@@ -267,7 +280,7 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
               </h3>
               <button
                 type="button"
-                onClick={() => setViewingProductsFor(null)}
+                onClick={() => setViewingCategoryId(null)}
                 className="p-1.5 rounded-full text-[var(--sf-fg-muted)] hover:bg-[var(--sf-muted)]"
               >
                 <X className="w-4 h-4" />
@@ -314,6 +327,11 @@ export const CategoriesPage: React.FC<CategoriesProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {modalError && (
+              <div className="p-3 rounded-xl bg-[#D94A4A]/10 text-xs text-[var(--sf-out)]">
+                {modalError}
+              </div>
+            )}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[var(--sf-fg)] mb-1">Nom *</label>

@@ -38,10 +38,16 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
   const canEdit = canMemberPerform(member, 'PRODUCTS') || canMemberPerform(member, 'IN');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
-  const [viewingSupplier, setViewingSupplier] = useState<Supplier | null>(null);
+  const [viewingSupplierId, setViewingSupplierId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const viewingSupplier = useMemo(
+    () => (viewingSupplierId ? suppliers.find((s) => s.id === viewingSupplierId) ?? null : null),
+    [viewingSupplierId, suppliers]
+  );
 
   const visibleSuppliers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -66,6 +72,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
 
   const openCreate = () => {
     setEditing(null);
+    setModalError(null);
     setErrorMsg(null);
     reset({ name: '', companyName: '', phone: '', email: '', address: '', notes: '' });
     setModalOpen(true);
@@ -73,6 +80,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
 
   const openEdit = (sup: Supplier) => {
     setEditing(sup);
+    setModalError(null);
     setErrorMsg(null);
     reset({
       name: sup.name,
@@ -87,7 +95,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
 
   const onSubmit = async (values: SupplierForm) => {
     setSaving(true);
-    setErrorMsg(null);
+    setModalError(null);
     try {
       if (editing) {
         await updateSupplier(business.id, editing.id, {
@@ -102,7 +110,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
       setModalOpen(false);
       await onRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
+      setModalError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
     } finally {
       setSaving(false);
     }
@@ -110,6 +118,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
 
   const toggleArchive = async (sup: Supplier) => {
     setSaving(true);
+    setErrorMsg(null);
     try {
       await updateSupplier(business.id, sup.id, {
         name: sup.name,
@@ -120,7 +129,12 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
         notes: sup.notes,
         isArchived: !sup.isArchived,
       });
+      setFeedback(
+        sup.isArchived ? `Fournisseur « ${sup.name} » restauré.` : `Fournisseur « ${sup.name} » archivé.`
+      );
       await onRefresh();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Impossible de modifier le fournisseur.');
     } finally {
       setSaving(false);
     }
@@ -153,6 +167,12 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
       {feedback && (
         <div className="p-3.5 rounded-2xl bg-[#15966B]/10 border border-[#15966B]/25 text-xs text-[var(--sf-ok)]">
           {feedback}
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-[#D94A4A]/10 border border-[#D94A4A]/25 text-xs text-[var(--sf-out)]">
+          {errorMsg}
         </div>
       )}
 
@@ -205,7 +225,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setViewingSupplier(sup)}
+                    onClick={() => setViewingSupplierId(sup.id)}
                     className="sf-ghost inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium text-[var(--sf-mark)] min-h-[38px]"
                   >
                     <Eye className="w-3.5 h-3.5" />
@@ -254,7 +274,7 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setViewingSupplier(null)}
+                onClick={() => setViewingSupplierId(null)}
                 className="p-2 rounded-full text-[var(--sf-fg-muted)] hover:bg-[var(--sf-muted)]"
               >
                 <X className="w-4 h-4" />
@@ -319,9 +339,9 @@ export const SuppliersPage: React.FC<SuppliersProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {errorMsg && (
+            {modalError && (
               <div className="p-3 rounded-xl bg-[#D94A4A]/10 text-xs text-[var(--sf-out)]">
-                {errorMsg}
+                {modalError}
               </div>
             )}
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">

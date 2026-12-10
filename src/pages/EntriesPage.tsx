@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowDownLeft, CheckCircle2, Package } from 'lucide-react';
@@ -72,6 +72,14 @@ export const EntriesPage: React.FC<EntriesProps> = ({
 
   const selectedProductId = watch('productId');
   const selectedProduct = activeProducts.find((p) => p.id === selectedProductId);
+
+  useEffect(() => {
+    if (activeProducts.length === 0) return;
+    if (!selectedProductId || !activeProducts.some((p) => p.id === selectedProductId)) {
+      setValue('productId', activeProducts[0].id);
+      setValue('unitCost', activeProducts[0].purchasePrice);
+    }
+  }, [activeProducts, selectedProductId, setValue]);
 
   const handleProductChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
@@ -189,8 +197,7 @@ export const EntriesPage: React.FC<EntriesProps> = ({
                 Produit *
               </label>
               <select
-                {...register('productId')}
-                onChange={handleProductChange}
+                {...register('productId', { onChange: handleProductChange })}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--sf-border)] text-sm bg-[var(--sf-input)] text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/30"
               >
                 {activeProducts.map((p) => (
@@ -270,6 +277,9 @@ export const EntriesPage: React.FC<EntriesProps> = ({
                   {...register('occurredAt')}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-input)] text-sm text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/30"
                 />
+                {errors.occurredAt && (
+                  <p className="mt-1 text-xs text-[var(--sf-out)]">{errors.occurredAt.message}</p>
+                )}
               </div>
             </div>
 
@@ -282,6 +292,9 @@ export const EntriesPage: React.FC<EntriesProps> = ({
                 placeholder="Ex. BL-2026-041"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-input)] text-sm font-mono text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/30"
               />
+              {errors.reference && (
+                <p className="mt-1 text-xs text-[var(--sf-out)]">{errors.reference.message}</p>
+              )}
             </div>
 
             <div>
@@ -294,6 +307,9 @@ export const EntriesPage: React.FC<EntriesProps> = ({
                 placeholder="Observations sur la livraison..."
                 className="w-full px-3.5 py-2 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-input)] text-sm text-[var(--sf-fg)] focus:outline-none focus:ring-2 focus:ring-[#3267D6]/30"
               />
+              {errors.notes && (
+                <p className="mt-1 text-xs text-[var(--sf-out)]">{errors.notes.message}</p>
+              )}
             </div>
 
             <button

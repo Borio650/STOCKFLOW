@@ -1,6 +1,6 @@
 import {
   collection,
-  deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -9,7 +9,6 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -200,7 +199,12 @@ export async function bootstrapOwnerWorkspace(params: {
   const businessId = makeId('biz');
   const now = serverTimestamp();
 
-  const existingUserSnap = await getDoc(doc(db, 'users', params.uid));
+  let existingUserSnap;
+  try {
+    existingUserSnap = await getDoc(doc(db, 'users', params.uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${params.uid}`);
+  }
 
   const businessPayload: Record<string, unknown> = {
     id: businessId,
@@ -214,13 +218,8 @@ export async function bootstrapOwnerWorkspace(params: {
   if (params.phone?.trim()) businessPayload.phone = params.phone.trim();
   if (params.address?.trim()) businessPayload.address = params.address.trim();
 
-  try {
-    await setDoc(doc(db, 'businesses', businessId), businessPayload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `businesses/${businessId}`);
-  }
-
   const batch = writeBatch(db);
+  batch.set(doc(db, 'businesses', businessId), businessPayload);
 
   batch.set(doc(db, 'businesses', businessId, 'members', params.uid), {
     uid: params.uid,
@@ -261,7 +260,7 @@ export async function bootstrapOwnerWorkspace(params: {
   try {
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}/members/${params.uid}`);
+    handleFirestoreError(err, OperationType.WRITE, `businesses/${businessId}`);
   }
 }
 
@@ -272,7 +271,12 @@ export async function acceptEmployeeInvitation(params: {
   invitation: Invitation;
 }): Promise<void> {
   const { invitation } = params;
-  const existingUserSnap = await getDoc(doc(db, 'users', params.uid));
+  let existingUserSnap;
+  try {
+    existingUserSnap = await getDoc(doc(db, 'users', params.uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${params.uid}`);
+  }
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
@@ -420,9 +424,9 @@ export async function listStockMovements(
     const colRef = collection(db, path);
     const q = options.isOwner
       ? query(colRef, orderBy('createdAt', 'desc'), limit(max))
-      : query(colRef, where('userId', '==', options.uid), orderBy('createdAt', 'desc'), limit(max));
+      : query(colRef, where('userId', '==', options.uid), limit(max));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
+    const list = snap.docs.map((d) => {
       const data = d.data();
       return {
         id: d.id,
@@ -447,6 +451,10 @@ export async function listStockMovements(
         createdAt: toDate(data.createdAt),
       };
     });
+    if (!options.isOwner) {
+      list.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    }
+    return list;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -634,16 +642,39 @@ export async function updateCategory(
   const path = `businesses/${businessId}/categories/${categoryId}`;
   const payload: Record<string, unknown> = {
     name: input.name.trim(),
+    description: input.description?.trim() ? input.description.trim() : deleteField(),
     isArchived: input.isArchived,
     updatedAt: serverTimestamp(),
   };
-  if (input.description?.trim()) {
-    payload.description = input.description.trim();
-  }
   try {
     await updateDoc(doc(db, path), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCategory(
+  businessId: string,
+  categoryId: string,
+  actor: { uid: string; fullName: string },
+  categoryName: string
+): Promise<void> {
+  const path = `businesses/${businessId}/categories/${categoryId}`;
+  const batch = writeBatch(db);
+  batch.delete(doc(db, path));
+  batch.set(doc(db, 'businesses', businessId, 'audit_logs', makeId('aud')), {
+    userId: actor.uid,
+    userName: actor.fullName,
+    action: 'CATEGORY_DELETED',
+    entityType: 'category',
+    entityId: categoryId,
+    details: `Catégorie supprimée : ${categoryName}`,
+    createdAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
@@ -760,19 +791,20 @@ export async function updateProductDetails(
   const updatePayload: Record<string, unknown> = {
     name: input.name.trim(),
     sku: cleanSku,
+    barcode: input.barcode?.trim() ? input.barcode.trim() : deleteField(),
+    description: input.description?.trim() ? input.description.trim() : deleteField(),
+    imageUrl: safeImg ? safeImg : deleteField(),
     categoryId: input.categoryId,
     unit: input.unit,
     purchasePrice: input.purchasePrice,
+    sellingPrice:
+      input.sellingPrice !== undefined && Number.isFinite(input.sellingPrice)
+        ? input.sellingPrice
+        : deleteField(),
     minimumStock: input.minimumStock,
     isActive: input.isActive,
     updatedAt: now,
   };
-  if (input.barcode?.trim()) updatePayload.barcode = input.barcode.trim();
-  if (input.description?.trim()) updatePayload.description = input.description.trim();
-  if (safeImg) updatePayload.imageUrl = safeImg;
-  if (input.sellingPrice !== undefined && Number.isFinite(input.sellingPrice)) {
-    updatePayload.sellingPrice = input.sellingPrice;
-  }
 
   batch.update(doc(db, path), updatePayload);
   batch.set(doc(db, 'businesses', businessId, 'audit_logs', makeId('aud')), {
@@ -954,7 +986,6 @@ export async function createInventorySession(
 ): Promise<string> {
   const activeProducts = products.filter((p) => p.isActive);
   const sessionId = makeId('inv');
-  const batch = writeBatch(db);
   const now = serverTimestamp();
 
   const sessionPayload: Record<string, unknown> = {
@@ -967,12 +998,14 @@ export async function createInventorySession(
     createdAt: now,
     updatedAt: now,
   };
-  if (notes?.trim()) sessionPayload.notes = notes.trim();
+  if (notes?.trim()) sessionPayload.notes = notes.trim().slice(0, 600);
 
-  batch.set(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId), sessionPayload);
+  const firstChunkSize = 449;
+  const firstBatch = writeBatch(db);
+  firstBatch.set(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId), sessionPayload);
 
-  for (const p of activeProducts) {
-    batch.set(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId, 'items', p.id), {
+  for (const p of activeProducts.slice(0, firstChunkSize)) {
+    firstBatch.set(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId, 'items', p.id), {
       sessionId,
       productId: p.id,
       productName: p.name,
@@ -986,7 +1019,25 @@ export async function createInventorySession(
   }
 
   try {
-    await batch.commit();
+    await firstBatch.commit();
+    for (let i = firstChunkSize; i < activeProducts.length; i += 450) {
+      const chunk = activeProducts.slice(i, i + 450);
+      const batch = writeBatch(db);
+      for (const p of chunk) {
+        batch.set(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId, 'items', p.id), {
+          sessionId,
+          productId: p.id,
+          productName: p.name,
+          productSku: p.sku,
+          unit: p.unit,
+          expectedQuantity: p.quantityOnHand,
+          countedQuantity: p.quantityOnHand,
+          difference: 0,
+          updatedAt: now,
+        });
+      }
+      await batch.commit();
+    }
     return sessionId;
   } catch (err) {
     handleFirestoreError(
@@ -1003,38 +1054,55 @@ export async function saveInventoryCountDraft(
   items: { productId: string; expectedQuantity: number; countedQuantity: number; notes?: string }[],
   sessionNotes?: string
 ): Promise<void> {
-  const batch = writeBatch(db);
   const now = serverTimestamp();
   let discrepancyCount = 0;
 
   for (const item of items) {
     const diff = computeInventoryDifference(item.expectedQuantity, item.countedQuantity);
     if (diff !== 0) discrepancyCount += 1;
-    const itemPayload: Record<string, unknown> = {
-      countedQuantity: item.countedQuantity,
-      difference: diff,
-      updatedAt: now,
-    };
-    if (item.notes?.trim()) {
-      itemPayload.notes = item.notes.trim();
-    }
-    batch.update(
-      doc(db, 'businesses', businessId, 'inventory_sessions', sessionId, 'items', item.productId),
-      itemPayload
-    );
   }
 
   const sessPayload: Record<string, unknown> = {
     totalItems: items.length,
     discrepancyCount,
+    notes: sessionNotes?.trim() ? sessionNotes.trim().slice(0, 600) : deleteField(),
     updatedAt: now,
   };
-  if (sessionNotes?.trim()) sessPayload.notes = sessionNotes.trim();
-
-  batch.update(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId), sessPayload);
 
   try {
-    await batch.commit();
+    const firstChunkSize = 449;
+    const firstBatch = writeBatch(db);
+    firstBatch.update(doc(db, 'businesses', businessId, 'inventory_sessions', sessionId), sessPayload);
+    for (const item of items.slice(0, firstChunkSize)) {
+      const diff = computeInventoryDifference(item.expectedQuantity, item.countedQuantity);
+      firstBatch.update(
+        doc(db, 'businesses', businessId, 'inventory_sessions', sessionId, 'items', item.productId),
+        {
+          countedQuantity: item.countedQuantity,
+          difference: diff,
+          notes: item.notes?.trim() ? item.notes.trim().slice(0, 400) : deleteField(),
+          updatedAt: now,
+        }
+      );
+    }
+    await firstBatch.commit();
+
+    for (let i = firstChunkSize; i < items.length; i += 450) {
+      const batch = writeBatch(db);
+      for (const item of items.slice(i, i + 450)) {
+        const diff = computeInventoryDifference(item.expectedQuantity, item.countedQuantity);
+        batch.update(
+          doc(db, 'businesses', businessId, 'inventory_sessions', sessionId, 'items', item.productId),
+          {
+            countedQuantity: item.countedQuantity,
+            difference: diff,
+            notes: item.notes?.trim() ? item.notes.trim().slice(0, 400) : deleteField(),
+            updatedAt: now,
+          }
+        );
+      }
+      await batch.commit();
+    }
   } catch (err) {
     handleFirestoreError(
       err,
@@ -1105,9 +1173,9 @@ export async function validateInventorySession(
         const itemUpdate: Record<string, unknown> = {
           countedQuantity: item.countedQuantity,
           difference: diffFromExpected,
+          notes: item.notes?.trim() ? item.notes.trim().slice(0, 400) : deleteField(),
           updatedAt: now,
         };
-        if (item.notes?.trim()) itemUpdate.notes = item.notes.trim();
         tx.update(itemRef, itemUpdate);
 
         if (diffFromCurrent !== 0) {
@@ -1136,7 +1204,7 @@ export async function validateInventorySession(
             newQuantity: item.countedQuantity,
             reason: 'Régularisation inventaire',
             reference: sessionId.toUpperCase(),
-            notes: item.notes?.trim() || 'Ajustement suite à inventaire physique',
+            notes: item.notes?.trim() ? item.notes.trim().slice(0, 600) : 'Ajustement suite à inventaire physique',
             sessionId,
             occurredAt: now,
             createdAt: now,
@@ -1148,10 +1216,10 @@ export async function validateInventorySession(
         status: 'COMPLETED',
         totalItems: items.length,
         discrepancyCount,
+        notes: sessionNotes?.trim() ? sessionNotes.trim().slice(0, 600) : deleteField(),
         completedAt: now,
         updatedAt: now,
       };
-      if (sessionNotes?.trim()) sessUpdate.notes = sessionNotes.trim();
       tx.update(sessionRef, sessUpdate);
 
       tx.set(doc(db, 'businesses', businessId, 'audit_logs', makeId('aud')), {
@@ -1246,14 +1314,14 @@ export async function updateSupplier(
   const path = `businesses/${businessId}/suppliers/${supplierId}`;
   const payload: Record<string, unknown> = {
     name: input.name.trim(),
+    companyName: input.companyName?.trim() ? input.companyName.trim() : deleteField(),
     phone: input.phone.trim(),
+    email: input.email?.trim() ? input.email.trim() : deleteField(),
+    address: input.address?.trim() ? input.address.trim() : deleteField(),
+    notes: input.notes?.trim() ? input.notes.trim() : deleteField(),
     isArchived: input.isArchived,
     updatedAt: serverTimestamp(),
   };
-  if (input.companyName?.trim()) payload.companyName = input.companyName.trim();
-  if (input.email?.trim()) payload.email = input.email.trim();
-  if (input.address?.trim()) payload.address = input.address.trim();
-  if (input.notes?.trim()) payload.notes = input.notes.trim();
 
   try {
     await updateDoc(doc(db, path), payload);
@@ -1316,9 +1384,11 @@ export async function inviteEmployee(
 }
 
 export async function revokeInvitation(businessId: string, inviteId: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'businesses', businessId, 'invitations', inviteId));
+  batch.delete(doc(db, 'invitations', inviteId));
   try {
-    await deleteDoc(doc(db, 'businesses', businessId, 'invitations', inviteId));
-    await deleteDoc(doc(db, 'invitations', inviteId));
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `businesses/${businessId}/invitations/${inviteId}`);
   }
@@ -1384,13 +1454,13 @@ export async function updateBusinessSettings(
 
   const payload: Record<string, unknown> = {
     name: input.name.trim(),
+    logoUrl: safeLogo ? safeLogo : deleteField(),
+    phone: input.phone?.trim() ? input.phone.trim() : deleteField(),
+    address: input.address?.trim() ? input.address.trim() : deleteField(),
     currency: input.currency,
     compactTables: input.compactTables,
     updatedAt: now,
   };
-  if (safeLogo) payload.logoUrl = safeLogo;
-  if (input.phone?.trim()) payload.phone = input.phone.trim();
-  if (input.address?.trim()) payload.address = input.address.trim();
 
   batch.update(doc(db, path), payload);
   batch.set(doc(db, 'businesses', businessId, 'audit_logs', makeId('aud')), {

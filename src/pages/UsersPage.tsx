@@ -42,6 +42,7 @@ export const UsersPage: React.FC<UsersProps> = ({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [toggleTarget, setToggleTarget] = useState<BusinessMember | null>(null);
 
   const loadExtra = async () => {
@@ -53,7 +54,11 @@ export const UsersPage: React.FC<UsersProps> = ({
       setInvitations(invs.filter((i) => i.status === 'PENDING'));
       setAuditLogs(logs);
     } catch (err) {
-      console.error(err);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Impossible de charger les invitations et le journal d'activité."
+      );
     }
   };
 
@@ -89,7 +94,7 @@ export const UsersPage: React.FC<UsersProps> = ({
 
   const onInviteSubmit = async (values: InviteForm) => {
     setSaving(true);
-    setErrorMsg(null);
+    setModalError(null);
     setFeedback(null);
     try {
       await inviteEmployee(business, member.uid, member.fullName, values);
@@ -100,7 +105,7 @@ export const UsersPage: React.FC<UsersProps> = ({
       reset();
       await loadExtra();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Impossible d'envoyer l'invitation.");
+      setModalError(err instanceof Error ? err.message : "Impossible d'envoyer l'invitation.");
     } finally {
       setSaving(false);
     }
@@ -116,6 +121,7 @@ export const UsersPage: React.FC<UsersProps> = ({
       | 'canViewReports'
   ) => {
     setSaving(true);
+    setErrorMsg(null);
     try {
       await updateMemberAccess(
         business.id,
@@ -135,6 +141,10 @@ export const UsersPage: React.FC<UsersProps> = ({
       );
       await onRefresh();
       await loadExtra();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Impossible de modifier les permissions.'
+      );
     } finally {
       setSaving(false);
     }
@@ -143,6 +153,7 @@ export const UsersPage: React.FC<UsersProps> = ({
   const handleConfirmToggleActive = async () => {
     if (!toggleTarget) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
       await updateMemberAccess(
         business.id,
@@ -160,14 +171,30 @@ export const UsersPage: React.FC<UsersProps> = ({
       setToggleTarget(null);
       await onRefresh();
       await loadExtra();
+    } catch (err) {
+      setToggleTarget(null);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Impossible de modifier le statut du compte.'
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleRevoke = async (inviteId: string) => {
-    await revokeInvitation(business.id, inviteId);
-    await loadExtra();
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      await revokeInvitation(business.id, inviteId);
+      setFeedback('Invitation révoquée.');
+      await loadExtra();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Impossible de révoquer l'invitation."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -182,6 +209,7 @@ export const UsersPage: React.FC<UsersProps> = ({
         <MagneticButton
           className="sf-primary"
           onClick={() => {
+            setModalError(null);
             setErrorMsg(null);
             setModalOpen(true);
           }}
@@ -194,6 +222,12 @@ export const UsersPage: React.FC<UsersProps> = ({
       {feedback && (
         <div className="p-3.5 rounded-2xl bg-[#15966B]/10 border border-[#15966B]/25 text-xs text-[var(--sf-ok)]">
           {feedback}
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-[#D94A4A]/10 border border-[#D94A4A]/25 text-xs text-[var(--sf-out)]">
+          {errorMsg}
         </div>
       )}
 
@@ -293,8 +327,9 @@ export const UsersPage: React.FC<UsersProps> = ({
                 </div>
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => handleRevoke(inv.id)}
-                  className="p-2 rounded-full border border-[var(--sf-border)] text-[var(--sf-out)] hover:bg-[#D94A4A]/10"
+                  className="p-2 rounded-full border border-[var(--sf-border)] text-[var(--sf-out)] hover:bg-[#D94A4A]/10 disabled:opacity-50"
                   aria-label={`Révoquer l'invitation de ${inv.fullName}`}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -351,9 +386,9 @@ export const UsersPage: React.FC<UsersProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {errorMsg && (
+            {modalError && (
               <div className="p-3 rounded-xl bg-[#D94A4A]/10 text-xs text-[var(--sf-out)]">
-                {errorMsg}
+                {modalError}
               </div>
             )}
             <form onSubmit={handleSubmit(onInviteSubmit)} className="space-y-4">
